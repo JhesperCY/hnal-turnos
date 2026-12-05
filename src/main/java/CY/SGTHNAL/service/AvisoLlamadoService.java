@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -17,6 +18,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 import CY.SGTHNAL.integration.notificaciones.EnvioSms;
 import CY.SGTHNAL.model.Notificacion;
+import CY.SGTHNAL.model.Paciente;
 import CY.SGTHNAL.model.Turno;
 import CY.SGTHNAL.model.enums.EstadoJornada;
 import CY.SGTHNAL.model.enums.EstadoNotificacion;
@@ -111,22 +113,25 @@ public class AvisoLlamadoService {
             return "smsTelefonoInvalido";
         }
         Turno turno = turnos.findByIdForUpdate(idTurno).orElse(null);
-        if (turno == null || turno.getJornada().getEstado() != EstadoJornada.ACTIVA
+        Paciente paciente = turno == null ? null : turno.getPaciente();
+        if (paciente == null || turno.getJornada().getEstado() != EstadoJornada.ACTIVA
                 || (turno.getEstado() != EstadoTurno.EN_ESPERA && turno.getEstado() != EstadoTurno.LLAMADO)
-                || !turno.getPaciente().getNumeroDocumento().equalsIgnoreCase(documento)) {
+                || !paciente.getNumeroDocumento().equalsIgnoreCase(documento)) {
             return "smsTurnoNoDisponible";
         }
         String telefonoVisita = turno.getTelefonoVisita();
-        if (telefonoVisita != null && !telefonoVisita.isBlank()
-                && !destino.equals(normalizarNumero(telefonoVisita))) {
+        boolean telefonoRegistrado = StringUtils.isNotBlank(telefonoVisita);
+        if (telefonoRegistrado && !destino.equals(normalizarNumero(telefonoVisita))) {
             return "smsTelefonoNoCoincide";
         }
         if (notificaciones.existsByTurnoAndTipoIntento(turno, TipoIntento.SMS_TICKET)) {
             return "smsYaSolicitado";
         }
+        String nombre = StringUtils.defaultIfBlank(paciente.getNombres(), paciente.getNombreCompleto());
+        String saludo = telefonoRegistrado && StringUtils.isNotBlank(nombre) ? "Sr./Sra. " + nombre.strip() + ", " : "";
         Integer id = registrarIntento(turno, TipoIntento.SMS_TICKET, EstadoNotificacion.PENDIENTE);
         eventos.publishEvent(new SmsPendiente(id,
-                "HNAL: su ticket de atención es " + turno.getCodigoTurno()
+                "HNAL: " + saludo + "su ticket de atención es " + turno.getCodigoTurno()
                         + ". Consulte la pantalla de turnos para conocer el llamado.", destino));
         return "smsSolicitado";
     }

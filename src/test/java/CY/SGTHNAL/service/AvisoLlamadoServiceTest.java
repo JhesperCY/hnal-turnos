@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -78,14 +80,7 @@ class AvisoLlamadoServiceTest {
 
     @Test
     void elTicketExigeElTelefonoRegistradoYSeProgramaSoloUnaVez() {
-        var jornada = new Jornada();
-        jornada.setEstado(EstadoJornada.ACTIVA);
-        objetivo.setJornada(jornada);
-        objetivo.setEstado(EstadoTurno.EN_ESPERA);
-        var paciente = new Paciente();
-        paciente.setNumeroDocumento("01234567");
-        objetivo.setPaciente(paciente);
-        when(turnos.findByIdForUpdate(12)).thenReturn(Optional.of(objetivo));
+        prepararTurnoParaTicket();
         var avisos = servicio(AvisoLlamadoService.RespuestaSimulada.NINGUNA);
 
         assertEquals("smsTelefonoNoCoincide", avisos.solicitarTicket(12, "01234567", "922222222"));
@@ -96,6 +91,37 @@ class AvisoLlamadoServiceTest {
                 "+51911111111"));
         when(intentos.existsByTurnoAndTipoIntento(objetivo, TipoIntento.SMS_TICKET)).thenReturn(true);
         assertEquals("smsYaSolicitado", avisos.solicitarTicket(12, "01234567", "911111111"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "' ANA MARÍA ', ANA MARÍA RIVERA, 911111111, 'Sr./Sra. ANA MARÍA, '",
+        "'   ', ANA MARÍA RIVERA, 911111111, 'Sr./Sra. ANA MARÍA RIVERA, '",
+        "ANA MARÍA, ANA MARÍA RIVERA, , ''"
+    })
+    void elTicketIncluyeElNombreGuardadoSoloParaElTelefonoDelTurno(
+            String nombres, String nombreCompleto, String telefonoVisita, String saludo) {
+        prepararTurnoParaTicket();
+        objetivo.getPaciente().setNombres(nombres);
+        objetivo.getPaciente().setNombreCompleto(nombreCompleto);
+        objetivo.setTelefonoVisita(telefonoVisita);
+        var avisos = servicio(AvisoLlamadoService.RespuestaSimulada.NINGUNA);
+
+        assertEquals("smsSolicitado", avisos.solicitarTicket(12, "01234567", "911111111"));
+        verify(eventos).publishEvent(new AvisoLlamadoService.SmsPendiente(1,
+                "HNAL: " + saludo + "su ticket de atención es G-004. Consulte la pantalla de turnos para conocer el llamado.",
+                "+51911111111"));
+    }
+
+    private void prepararTurnoParaTicket() {
+        var jornada = new Jornada();
+        jornada.setEstado(EstadoJornada.ACTIVA);
+        objetivo.setJornada(jornada);
+        objetivo.setEstado(EstadoTurno.EN_ESPERA);
+        var paciente = new Paciente();
+        paciente.setNumeroDocumento("01234567");
+        objetivo.setPaciente(paciente);
+        when(turnos.findByIdForUpdate(12)).thenReturn(Optional.of(objetivo));
     }
 
     private AvisoLlamadoService servicio(AvisoLlamadoService.RespuestaSimulada confirmacion) {
